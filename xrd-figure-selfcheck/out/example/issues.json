@@ -1,0 +1,27 @@
+[
+  {
+    "element": "plabel-3-2",
+    "problem": "峰值标签写成了 52.0, data.json 中该峰为 51.03, 保留一位小数应为 51.0",
+    "fix": "改为 51.0"
+  },
+  {
+    "element": "card-3",
+    "problem": "\"In2O3 PDF#71-2194\" 中化学式的计量数 2、3 没有排成下标",
+    "fix": "把化学式计量数改为下标 (卡片号等其余字符保持正常字号)"
+  },
+  {
+    "element": "panel-a",
+    "problem": "字号为 10 pt, 超出期刊要求的 6–8 pt",
+    "fix": "字号改为 8 pt"
+  },
+  {
+    "element": "panel-b",
+    "problem": "字号为 10 pt, 超出期刊要求的 6–8 pt",
+    "fix": "字号改为 8 pt"
+  },
+  {
+    "element": "figure.png",
+    "problem": "PNG 分辨率 150 dpi, 低于 300 dpi",
+    "fix": "从修复后的 figure.svg 以 381 dpi 重新导出并写入 dpi 标记 (像素宽 ÷ dpi 正好等于 8.3 cm)"
+  }
+]
