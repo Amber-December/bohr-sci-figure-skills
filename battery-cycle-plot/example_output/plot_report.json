@@ -1,0 +1,91 @@
+{
+  "status": "ok",
+  "figure": "figure.svg",
+  "request_used": {
+    "active_mass": 3.27,
+    "active_mass_unit": "mg",
+    "cycles": [
+      1,
+      2,
+      5,
+      10,
+      50,
+      100
+    ],
+    "retention_base_cycle": 1,
+    "retention_of": "discharge",
+    "coulombic_efficiency": "discharge/charge",
+    "width_cm": 8.3
+  },
+  "data": {
+    "rows": 17608,
+    "columns": {
+      "cycle": "Cycle ID",
+      "step_type": "Step Type",
+      "voltage": "Voltage(V)",
+      "current": "Current(mA)",
+      "charge_capacity": "Capacity(mAh)",
+      "discharge_capacity": "Capacity(mAh)"
+    },
+    "units": {
+      "voltage": "v",
+      "charge_capacity": "mah",
+      "discharge_capacity": "mah"
+    },
+    "capacity_layout": "one column",
+    "steps_recognised_by": "step-type column 'Step Type'",
+    "cycles_recognised_by": "column 'Cycle ID'",
+    "rows_charge": 8000,
+    "rows_discharge": 8000,
+    "rows_rest_or_other": 1608
+  },
+  "cycles_in_data": {
+    "count": 100,
+    "first": 1,
+    "last": 100
+  },
+  "missing_cycles": [],
+  "cycles_with_charge_only": [],
+  "cycles_with_discharge_only": [],
+  "retention_base_specific_capacity_mAh_per_g": 195.99388379204893,
+  "figure_content": {
+    "plotted_cycles": [
+      1,
+      2,
+      5,
+      10,
+      50,
+      100
+    ],
+    "requested_cycles_not_in_data": [],
+    "curve_gids": [
+      "chg-1",
+      "dchg-1",
+      "chg-2",
+      "dchg-2",
+      "chg-5",
+      "dchg-5",
+      "chg-10",
+      "dchg-10",
+      "chg-50",
+      "dchg-50",
+      "chg-100",
+      "dchg-100"
+    ],
+    "retention_points": 100,
+    "ce_points": 100,
+    "layout_check": {
+      "width_cm": 8.3,
+      "width_ok": true,
+      "font_sizes_pt": [
+        6.0,
+        7.0
+      ],
+      "font_sizes_ok": true,
+      "text_overlaps": [],
+      "cycle_labels_inside_plot_area": [],
+      "text_cut_by_figure_edge": []
+    }
+  },
+  "warnings": []
+}
