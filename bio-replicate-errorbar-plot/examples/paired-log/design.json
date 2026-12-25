@@ -1,0 +1,19 @@
+{
+  "columns": {
+    "group": "timepoint",
+    "unit": "subject",
+    "technical": "replicate",
+    "value": "titer"
+  },
+  "groups": [
+    "Day 0",
+    "Day 7",
+    "Day 28"
+  ],
+  "paired": true,
+  "error_bar": "CI95",
+  "scale": "log",
+  "y_label": "Anti-S IgG titer (AU/mL)",
+  "unit_name": "participants",
+  "width_cm": 7.0
+}
