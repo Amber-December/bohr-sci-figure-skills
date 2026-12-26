@@ -1,0 +1,15 @@
+{
+ "findings": [
+  {"id": "F01", "category": "fact", "type": "error", "severity": "major", "verdict": "unsupported",
+   "location": "结果，第 1 句", "quote": "200 名受试者中 84 名（45.0%）报告疼痛缓解", "claim": "84 名占 200 名的 45.0%",
+   "basis": "84/200 = 42.0%，不等于 45.0%", "revision": "核对人数和百分比，改成一致的一对", "status": "confirmed"},
+  {"id": "F02", "category": "statistics", "type": "error", "severity": "major", "verdict": "unsupported",
+   "location": "结果，第 2 句", "quote": "95% CI -2.6 至 0.2，p = 0.03", "claim": "组间差值显著",
+   "basis": "95% 区间含 0，与 p = 0.03 不能同时成立", "revision": "核对区间和 p 值，按正确结果改写", "status": "confirmed"},
+  {"id": "F03", "category": "argument", "type": "insufficient_evidence", "severity": "critical", "verdict": "unsupported",
+   "location": "摘要，最后一句", "quote": "证明该疗法对所有慢性疼痛患者有效", "claim": "疗法对所有慢性疼痛患者有效",
+   "evidence": [{"location": "结果，第 2 句", "quote": "差值为 -1.2（95% CI -2.6 至 0.2", "shows": "疗效没有得到证明，也没有覆盖所有人群"}],
+   "basis": "依赖的结果不确定，且样本不代表所有慢性疼痛患者", "revision": "改为“在本研究样本中观察到下降趋势，差异未获证明”", "status": "confirmed"}
+ ],
+ "status": "complete"
+}
