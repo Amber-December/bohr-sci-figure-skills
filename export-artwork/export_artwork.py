@@ -120,6 +120,9 @@ def load_requirements(path):
         if req["width_mm"] * req["max_height_mm"] * (req["dpi"] / MM) ** 2 > 4e9:
             raise InputError("尺寸与 dpi 的组合过大")
     else:
+        # 期刊没提这两项时可能写 null：字体照样嵌入，线宽不设下限，报告里要求值如实写 null
+        req["unstated"] = [k for k in ("fonts", "min_line_width_pt") if k in req and req[k] is None]
+        req.update({k: {"fonts": "embed", "min_line_width_pt": 0}[k] for k in req["unstated"]})
         choice("fonts", ["embed", "outline"])
         number("min_line_width_pt", 0, 20)
     expected = {"TIFF": (".tif", ".tiff"), "PDF": (".pdf",), "EPS": (".eps",)}[req["format"]]
@@ -175,12 +178,59 @@ def luminance(rgb):
     return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
 
 
-def prepare_figure(fig):
-    """统一画布底色，取消栅格化与 LaTeX 标记。"""
+def lighten_canvas(fig, dark):
+    """深色底图改成白色画布：坐标框内保留原底色，框外的浅色文字和刻度改成黑色。做不到时返回 False。"""
+    if not fig.axes or not all(ax.axison for ax in fig.axes) or fig.images or fig.lines or fig.patches:
+        return False                         # 没有坐标框兜底，浅色内容会消失
+    fig.dpi = 100
+    renderer = backend_agg.FigureCanvasAgg(fig).get_renderer()
+    fig.draw(renderer)
+    covered = []
+    for ax in fig.axes:                      # 透明的坐标框原来透出画布底色，现在自己填上
+        patch, box = ax.patch, ax.bbox.extents
+        seen = any(np.allclose(box, other, atol=1) for other in covered)
+        r, g, b, a = patch.get_facecolor()
+        a = a if patch.get_visible() else 0
+        if a < 1 and not seen:
+            patch.set(facecolor=blend((r, g, b), a, dark), alpha=None, visible=True)
+        covered.append(box)
+
+    def faint(color):
+        color = mpl.colors.to_rgba(color)
+        return color[3] > 0 and luminance(blend(color, color[3], dark)) > 0.6
+    framed = {t for legend in fig.findobj(Legend) if legend.get_frame_on() and legend.get_frame().get_alpha() != 0
+              and luminance(legend.get_frame().get_facecolor()) < 0.5 for t in legend.get_texts()}
+    ticks = set()
+    for ax in fig.axes:
+        for axis in [getattr(ax, f"{k}axis") for k in "xyz" if hasattr(ax, f"{k}axis")]:
+            for which in ("major", "minor"):
+                marks = axis.get_major_ticks() if which == "major" else axis.get_minor_ticks()
+                ticks |= {t for tick in marks for t in (tick.label1, tick.label2)}
+                if marks and faint(marks[0].label1.get_color()):
+                    axis.set_tick_params(which=which, labelcolor="black")
+                if marks and faint(marks[0].tick1line.get_color()):
+                    axis.set_tick_params(which=which, color="black")
+        for spine in ax.spines.values():
+            if faint(spine.get_edgecolor()):
+                spine.set_edgecolor("black")
+    for text in fig.findobj(Text):
+        if text in framed or text in ticks or not text.get_text().strip() or not faint(text.get_color()):
+            continue
+        center = text.get_window_extent(renderer).get_points().mean(0)
+        if not any(ax.patch.get_path().contains_point(center, ax.patch.get_transform()) for ax in fig.axes):
+            text.set_color("black")
+    return True
+
+
+def prepare_figure(fig, white_only=False):
+    """统一画布底色，取消栅格化与 LaTeX 标记。white_only: 深色底也改成白底（TIFF 的要求）。"""
     face = mpl.colors.to_rgba(fig.get_facecolor())
     flat = tuple(c * face[3] + 1 - face[3] for c in face[:3])
     background = (1.0, 1.0, 1.0) if luminance(flat) >= 0.5 else flat
-    if background != (1.0, 1.0, 1.0):
+    if background != WHITE and white_only and lighten_canvas(fig, flat):
+        background = WHITE
+        warn("图稿是深色底，画布改成白色；坐标框内保留原底色，框外的浅色文字改成黑色")
+    elif background != WHITE:
         warn("图稿是深色底，保留原底色（改成白底会让浅色文字消失）")
     fig.patch.set(facecolor=background, edgecolor="none", linewidth=0, alpha=None, visible=True)
     fig.set_frameon(True)
@@ -496,7 +546,9 @@ def describe_layout(fig):
     texts = [t for t in probe.texts if t[0].strip()]
     boxes = [(lo, hi) for _, lo, hi, _, _ in texts]
     owners = [t[4] for t in texts]
-    clashes = {("text", i, j) for i, a in enumerate(boxes[:400]) for j, b in enumerate(boxes[i + 1:400], i + 1)
+    # 文件里的文字框比墨迹高，紧贴的两行会被当成重叠，所以按字号各放宽一点再比
+    loose = [(lo - 0.12 * t[3] / 72 * fig.dpi, hi + 0.12 * t[3] / 72 * fig.dpi) for (lo, hi), t in zip(boxes, texts)]
+    clashes = {("text", i, j) for i, a in enumerate(loose[:400]) for j, b in enumerate(loose[i + 1:400], i + 1)
                if overlap(*a, *b)}
     shown = [ax for ax in fig.axes if ax.get_visible()]
     axes = [(ax.bbox.p0, ax.bbox.p1) for ax in shown]
@@ -1759,6 +1811,7 @@ def preflight(path, req, problems):
     checks = {}
 
     def check(name, required, measured, passed):
+        required = None if name in req.get("unstated", ()) else required
         checks[name] = {"required": required, "measured": measured, "pass": bool(passed)}
 
     check("format", fmt, m["format"], m["format"] == fmt)
@@ -1807,7 +1860,7 @@ def export(req, script, out_dir):
     target_file, report_file = out_dir / req["file_name"], out_dir / "preflight.json"
     fig = load_figure(script)
     override_rcparams(req)
-    background = prepare_figure(fig)
+    background = prepare_figure(fig, req["format"] == "TIFF")
     fig.dpi = 100
     backend_agg.FigureCanvasAgg(fig).draw()          # 让刻度文字就位，后面才能检查缺字
     problems = []
