@@ -34,8 +34,10 @@ import matplotlib as mpl
 mpl.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib import cbook, font_manager
+from matplotlib.axes._base import _AxesBase
 from matplotlib.backend_bases import RendererBase
 from matplotlib.backends import backend_agg, backend_pdf, backend_ps
+from matplotlib.collections import QuadMesh
 from matplotlib.figure import Figure
 from matplotlib.legend import Legend
 from matplotlib.path import Path
@@ -52,11 +54,12 @@ except ImportError:                     # 旧版 PyMuPDF 只提供 fitz 这个�
 Image.MAX_IMAGE_PIXELS = None           # 双栏 1200 dpi 会超过 Pillow 的默认提醒线
 
 MM = 25.4
-PAD_MM = 1.0             # 内容到图幅边缘的白边
+PAD_MM = 1.5             # 内容到图幅边缘的白边
 LINE_MARGIN = 1.02       # 细线加粗到下限的倍数，避开取整误差
 IMAGE_MARGIN = 1.02      # 内嵌位图按要求 dpi 的倍数重采样
 GOAL_PT = 7.0            # 排版时希望最小字号达到的值
-SEARCH_SECONDS = 25      # 排版搜索的时间上限
+SEARCH_SECONDS = 15      # 排版搜索的时间上限
+SMOOTH_MESH = "export-artwork-mesh"      # 标记 matplotlib 或脚本要求存成位图的色块网格
 MAX_REPAINT = 1200000    # 拼合半透明重叠区最多补写的数字与指令个数，控制体积和耗时
 REPAINT_SECONDS = 25     # 拼合半透明重叠区的时间上限
 
@@ -182,6 +185,8 @@ def prepare_figure(fig):
     fig.patch.set(facecolor=background, edgecolor="none", linewidth=0, alpha=None, visible=True)
     fig.set_frameon(True)
     for artist in fig.findobj():
+        if isinstance(artist, QuadMesh) and artist.get_rasterized():
+            artist.set_gid(SMOOTH_MESH)
         if artist.get_rasterized():
             artist.set_rasterized(False)
         if hasattr(artist, "set_rasterization_zorder"):
@@ -314,8 +319,14 @@ def needs_rebuild(path, chars, eps):
         return False
 
 
+def glyph_name(code):
+    """标准字形名，如 zero；没有标准名的写成 uni7535 这样的形式。"""
+    from fontTools.agl import UV2AGL
+    return UV2AGL.get(code) or (f"uni{code:04X}" if code < 0x10000 else f"u{code:X}")
+
+
 def rebuild_font(path, chars, family, folder):
-    """用原字体的字形重建一份 TrueType 子集，字形名按 Unicode 命名，供 Type 42 嵌入。"""
+    """用原字体的字形重建一份 TrueType 子集，字形名按标准命名，供 Type 42 嵌入。"""
     from fontTools.fontBuilder import FontBuilder
     from fontTools.pens.cu2quPen import Cu2QuPen
     from fontTools.pens.recordingPen import DecomposingRecordingPen
@@ -325,7 +336,8 @@ def rebuild_font(path, chars, family, folder):
     cmap, source, upem = font.getBestCmap(), font.getGlyphSet(), font["head"].unitsPerEm
     # 只保留用到的字符，另加西文、负号和常用单位符号
     wanted = sorted(c for c in set(chars) | set(range(32, 127)) | {0x2212, 0xD7, 0xB0, 0xB1, 0xB5} if c in cmap)
-    names = {".notdef": font.getGlyphOrder()[0], **{f"uni{c:04X}" if c < 0x10000 else f"u{c:X}": cmap[c] for c in wanted}}
+    called = {c: glyph_name(c) for c in wanted}
+    names = {".notdef": font.getGlyphOrder()[0], **{called[c]: cmap[c] for c in wanted}}
     glyphs, metrics = {}, {}
     for new, old in names.items():
         record = DecomposingRecordingPen(source)
@@ -336,7 +348,7 @@ def rebuild_font(path, chars, family, folder):
         metrics[new] = (font["hmtx"][old][0], 0)
     build = FontBuilder(upem, isTTF=True)
     build.setupGlyphOrder(list(names))
-    build.setupCharacterMap({c: f"uni{c:04X}" if c < 0x10000 else f"u{c:X}" for c in wanted})
+    build.setupCharacterMap(called)
     build.setupGlyf(glyphs)
     for name in metrics:
         metrics[name] = (metrics[name][0], getattr(build.font["glyf"][name], "xMin", 0) or 0)
@@ -436,7 +448,8 @@ class Probe(backend_agg.RendererAgg):
         left, right, bottom, top = 0.03 * w, 0.97 * w, -d - 0.1 * h, 1.1 * h - d
         corners = Affine2D().rotate_deg(angle).translate(x, self.height - y).transform(
             [(left, bottom), (right, bottom), (right, top), (left, top)])
-        self.texts.append((s, corners.min(0), corners.max(0), prop.get_size_in_points()))
+        self.texts.append((s, corners.min(0), corners.max(0), prop.get_size_in_points(),
+                           getattr(mtext, "axes", None)))
         super().draw_text(gc, x, y, s, prop, angle, ismath, mtext)
 
 
@@ -481,21 +494,26 @@ def describe_layout(fig):
     probe = Probe(math.ceil(w), math.ceil(h), fig.dpi)
     fig.draw(probe)
     texts = [t for t in probe.texts if t[0].strip()]
-    boxes = [(lo, hi) for _, lo, hi, _ in texts]
-    clashes = sum(overlap(*a, *b) for i, a in enumerate(boxes[:400]) for b in boxes[i + 1:400])
-    axes = [(ax.bbox.p0, ax.bbox.p1) for ax in fig.axes if ax.get_visible()]
-    clashes += sum(overlap(*a, *b) for a in boxes[:400] for b in axes)
+    boxes = [(lo, hi) for _, lo, hi, _, _ in texts]
+    owners = [t[4] for t in texts]
+    clashes = {("text", i, j) for i, a in enumerate(boxes[:400]) for j, b in enumerate(boxes[i + 1:400], i + 1)
+               if overlap(*a, *b)}
+    shown = [ax for ax in fig.axes if ax.get_visible()]
+    axes = [(ax.bbox.p0, ax.bbox.p1) for ax in shown]
+    gap = 4 / 72 * fig.dpi                   # 别的子图的坐标框外还有刻度线，多让 4 pt
+    clashes |= {("axes", i, j) for i, (lo, hi) in enumerate(boxes[:400]) for j, box in enumerate(axes)
+                if overlap(lo - gap * (owners[i] is not shown[j]), hi + gap * (owners[i] is not shown[j]), *box)}
     legends = [l for l in fig.findobj(Legend) if l.get_visible()]
     covers = [(b.p0, b.p1) for b in (l.get_window_extent(probe) for l in legends)]
-    spill = sum(1 for lo, hi in covers for a, b in axes
-                if overlap(lo, hi, a, b) and not (np.all(lo >= a - 1) and np.all(hi <= b + 1)))
+    clashes |= {("legend", i, j) for i, (lo, hi) in enumerate(covers) for j, (a, b) in enumerate(axes)
+                if overlap(lo, hi, a, b) and not (np.all(lo >= a - 1) and np.all(hi <= b + 1))}
     covers += [b for b in boxes if any(overlap(*b, *a) for a in axes)]
     points = data_points(fig)
     hidden = sum(int(((points >= lo) & (points <= hi)).all(1).sum()) for lo, hi in covers[:200])
     return {
         "strings": sorted(t[0] for t in texts),
         "min_pt": min((t[3] for t in texts), default=GOAL_PT),
-        "clashes": clashes + spill,
+        "clashes": clashes,
         "hidden": hidden / max(1, len(points)),
         "axes_area": sum(float(np.prod(b - a)) for a, b in axes) / (w * h),
     }
@@ -503,14 +521,23 @@ def describe_layout(fig):
 
 def freeze_ticks(fig):
     """自动刻度会随图幅改变个数；固定成原图的刻度，内容才不变。"""
-    for ax in fig.axes:
-        for axis in (ax.xaxis, ax.yaxis):
+    for ax in fig.findobj(_AxesBase):            # 包括 inset_axes 和副坐标轴，它们不在 fig.axes 里
+        for axis in [getattr(ax, f"{k}axis") for k in "xyz" if hasattr(ax, f"{k}axis")]:
             major, minor = axis.get_major_locator(), axis.get_minor_locator()
             if isinstance(major, (MaxNLocator, LogLocator)):
                 ticks, minor_ticks = axis.get_majorticklocs(), axis.get_minorticklocs()
                 axis.set_major_locator(FixedLocator(ticks))
                 if isinstance(minor, LogLocator):
                     axis.set_minor_locator(FixedLocator(minor_ticks))
+
+
+def space_labels(fig):
+    """竖排轴标题离刻度文字太近时，按行距分段的取词程序会把两者连成一个词。间距至少留 0.65 倍字号。"""
+    for ax in fig.findobj(_AxesBase):
+        axis = getattr(ax, "yaxis", None)
+        if axis is not None and axis.label.get_text() and axis.label.get_rotation() % 180 == 90:
+            if 0 <= axis.labelpad < 0.65 * axis.label.get_fontsize():
+                axis.labelpad = 0.65 * axis.label.get_fontsize()
 
 
 def get_renderer(fig):
@@ -649,6 +676,7 @@ class Layout:
         fig.dpi = 200
         self.arrange(self.original, False)
         freeze_ticks(fig)
+        space_labels(fig)
         box = self.arrange(self.original, False)
         reference = describe_layout(fig)
         # 图里原本就有画到画布外的内容时，以完整外框为准来比较坐标区面积
@@ -664,16 +692,16 @@ class Layout:
                        and all(ax.get_subplotspec() is not None for ax in fig.axes))
         fallback = None
         for scale in scales:
+            if time.time() - start > SEARCH_SECONDS and scale != fits:
+                continue                         # 机器太慢: 直接试最后一档，它与原图等比，不会有新的重叠
             for tight in ([False, True] if can_tighten else [False]):
-                if time.time() - start > SEARCH_SECONDS and fallback:
-                    break
                 plan = self.solve(scale, tight)
                 if plan is None:
                     continue
                 plan["tight"] = tight
                 with viewport(fig, plan, 200):
                     now = describe_layout(fig)
-                worse = (now["clashes"] - reference["clashes"], now["hidden"] - reference["hidden"])
+                worse = (len(now["clashes"] - reference["clashes"]), now["hidden"] - reference["hidden"])
                 if (worse[0] <= 0 and worse[1] <= 0.004
                         and now["strings"] == reference["strings"]
                         and now["axes_area"] >= 0.75 * reference["axes_area"]):
@@ -811,6 +839,7 @@ class ArtworkRenderer:
         self.history = []
         self.repaints, self.started, self.warned = 0, time.time(), False
         self.budget = self.job["budget"]
+        self.smooth_mesh = False
         self.native = False          # True 时直接走 matplotlib 原来的实现
         self.job["start"]()
 
@@ -952,6 +981,8 @@ class ArtworkRenderer:
             gc.set_hatch_color((*blend(color, alpha, flat_face or WHITE), 1.0))
         whole = Shape(path, transform, flat_face, gc, stroked)
         see_through_face = flat_face is not None and face_alpha < 1
+        if see_through_face and face_alpha >= 0.5 and min(flat_face) >= 0.996:
+            see_through_face = False     # 图例框、文字底框这类白色衬底按公式就是纯白，不再重画下面的淡影
         see_through_edge = stroked and edge_alpha < 1
         below = self._below(whole) if (see_through_face or see_through_edge) else []
         colored = [i for i in below if isinstance(i, Shape) and i.face is not None]
@@ -1164,6 +1195,60 @@ class ArtworkRenderer:
                     out, linestyles, antialiaseds, urls, offset_position, **kwargs)
         self._paint_many(items, draw)
 
+    def open_group(self, s, gid=None):
+        self.smooth_mesh = gid == SMOOTH_MESH
+        super().open_group(s, gid)
+
+    def draw_quad_mesh(self, gc, master_transform, mesh_width, mesh_height, coordinates, offsets, offset_trans,
+                       facecolors, antialiased, edgecolors):
+        """色块网格相邻处在阅读器里会露出白缝。matplotlib 自己存成位图的（主要是颜色条）照样用位图；
+        其余保持矢量，让每格向后画的邻居底下多伸一点，把缝盖住。"""
+        faces = np.asarray(facecolors, float).reshape(-1, 4)
+        edged = edgecolors is not None and len(edgecolors) and (np.asarray(edgecolors, float).reshape(-1, 4)[:, 3] > 0).any()
+        moved = len(offsets) and np.abs(offset_trans.transform(np.asarray(offsets, float))).max() > 1e-6
+        points = master_transform.transform(np.ma.filled(np.ma.asarray(coordinates, float), np.nan).reshape(-1, 2))
+        points = points.reshape(np.shape(coordinates))
+        if not edged and not moved and np.isfinite(points).all() and len(faces):
+            if self.smooth_mesh and self._mesh_as_image(gc, points, facecolors):
+                return
+            if (faces[:, 3] == 1).all():
+                paths = self._joined_cells(points)
+                return self.draw_path_collection(gc, IdentityTransform(), paths, [], np.zeros((1, 2)), IdentityTransform(),
+                                                 faces, np.empty((0, 4)), np.zeros(1), [], [False], [None], "screen")
+        super().draw_quad_mesh(gc, master_transform, mesh_width, mesh_height, coordinates, offsets, offset_trans,
+                               facecolors, antialiased, edgecolors)
+
+    @staticmethod
+    def _joined_cells(points, reach=0.3):
+        """每个格子的四边形；朝右、朝上的边各多伸 0.3 pt（不超过半格），最后一行一列不伸。"""
+        a, b, c, d = points[:-1, :-1], points[:-1, 1:], points[1:, 1:], points[1:, :-1]
+
+        def step(start, end):
+            v = end - start
+            length = np.maximum(np.hypot(v[..., 0], v[..., 1]), 1e-9)[..., None]
+            return v * np.minimum(0.5, reach / length)
+        right, up = step(a, b), step(a, d)
+        right[:, -1] = up[-1] = 0
+        cells = np.stack([a, b + right, c + right + up, d + up, a], axis=2).reshape(-1, 5, 2)
+        return [Path(cell) for cell in cells]
+
+    def _mesh_as_image(self, gc, points, facecolors):
+        lo, hi = points.min((0, 1)), points.max((0, 1))
+        rect = gc.get_clip_rectangle()
+        if rect is not None:
+            lo, hi = np.maximum(lo, rect.min), np.minimum(hi, rect.max)
+        k = self._image_dpi() / 72
+        size = hi - lo
+        if (size <= 0).any():
+            return False
+        w, h = np.maximum(np.round(size * k), 1).astype(int)
+        agg = backend_agg.RendererAgg(int(w), int(h), self._image_dpi())
+        fit = Affine2D().translate(*-lo).scale(w / size[0], h / size[1])
+        agg.draw_quad_mesh(agg.new_gc(), fit, points.shape[1] - 1, points.shape[0] - 1, points, np.zeros((1, 2)),
+                           IdentityTransform(), facecolors, False, np.empty((0, 4)))
+        self.draw_image(gc, *lo, np.asarray(agg.buffer_rgba())[::-1].copy())
+        return True
+
     def draw_gouraud_triangles(self, gc, points, colors, transform):
         if self.flatten:
             colors = np.asarray(colors, float).copy()
@@ -1334,12 +1419,19 @@ class PsArtwork(ArtworkRenderer, backend_ps.RendererPS):
                 setattr(self, k, v)
 
 
-class PlainPageFile(backend_pdf.PdfFile):
-    """不写页面级 /Transparency 组；matplotlib 默认会写，有的预检系统见到就报。"""
+class CleanFile(backend_pdf.PdfFile):
+    """去掉 matplotlib 默认会写、但与实际内容不符的空标记，有的预检系统见到就报。"""
+    job = None
 
     def writeObject(self, object, contents):
-        if isinstance(contents, dict) and "MediaBox" in contents and "Group" in contents:
-            contents = {k: v for k, v in contents.items() if k != "Group"}
+        if isinstance(contents, dict):
+            unwanted = set()
+            if self.job["flatten"] and "MediaBox" in contents:
+                unwanted.add("Group")                       # 页面级 /Transparency 组
+            if "ProcSet" in contents:                       # 页面资源表
+                unwanted |= {"ExtGState"} if self.job["flatten"] else set()
+                unwanted |= {"Font"} if self.job["outline"] else set()
+            contents = {k: v for k, v in contents.items() if k not in unwanted}
         super().writeObject(object, contents)
 
 
@@ -1371,15 +1463,19 @@ def draw_vector(fig, plan, req, target, exact=True):
     out = io.BytesIO()
     context = backend_pdf.GraphicsContextPdf
 
-    def line_width(self, width):              # 不描边的图元也不写出低于下限的线宽
-        return [max(width, min_line * LINE_MARGIN) or 1, backend_pdf.Op.setlinewidth]
-    commands = tuple((names, line_width if names == ("_linewidth",) else cmd) for names, cmd in context.commands)
+    def line_width(self, width):              # 不描边的图元写 1，否则按文本扫描会误以为有更细的线
+        return [max(width or 1, min_line * LINE_MARGIN), backend_pdf.Op.setlinewidth]
+
+    def no_alpha(self, *states):              # 已经拼合，连“透明度 = 1”的状态也不写
+        return []
+    commands = tuple((names, line_width if names == ("_linewidth",) else
+                      no_alpha if job["flatten"] and "_alpha" in names else cmd) for names, cmd in context.commands)
     try:
         if eps:
             with replaced(backend_ps, RendererPS=type("Ps", (PsArtwork,), {"job": job})):
                 backend_ps.FigureCanvasPS(fig).print_eps(out)
         else:
-            page = backend_pdf.PdfFile if req["transparency_allowed"] else PlainPageFile
+            page = type("File", (CleanFile,), {"job": job})
             with replaced(backend_pdf, RendererPdf=type("Pdf", (PdfArtwork,), {"job": job}), PdfFile=page), \
                     replaced(context, commands=commands):
                 backend_pdf.FigureCanvasPdf(fig).print_pdf(out)
@@ -1645,7 +1741,7 @@ def measure_eps(path):
         "format": "EPS" if ok else "不是单页 EPS",
         "width_mm": (x1 - x0) / 72 * MM, "height_mm": (y1 - y0) / 72 * MM,
         "type3": 3 in fonts, "embedded": bool(fonts) or not shown,
-        "font_kinds": sorted({{42: "TrueType (Type 42)", 1: "Type 1"}.get(f, f"Type {f}") for f in fonts}),
+        "font_kinds": sorted({{42: "TrueType", 1: "Type 1"}.get(f, f"Type {f}") for f in fonts}),
         "font_names": names, "text": shown, "bad_text": len(re.findall(rb"/\.notdef glyphshow", code)),
         "line": min(widths) if widths else None, "dpi": min(dpis) if dpis else None,
         "transparency": "transparency operators" if see_through else "none", "edge_ink": False,
@@ -1677,11 +1773,12 @@ def preflight(path, req, problems):
     else:
         if req["fonts"] == "embed":
             good = m["embedded"] and not m["type3"] and not m["bad_text"] and (m["text"] > 0 or not m["font_names"])
-            kinds = "Type 3" if m["type3"] else "not embedded" if not m["embedded"] else " + ".join(m["font_kinds"])
-            label = f"{kinds}: {', '.join(m['font_names'])}" if m["font_names"] else "no text in file"
+            bad = "Type 3" if m["type3"] else "not embedded" if not m["embedded"] else "unreadable text"
+            label = " + ".join(m["font_kinds"]) if good else f"{bad}: {', '.join(m['font_names'])}"
+            label = label or "no text in file"
         else:
             good = not m["font_names"] and not m["font_kinds"] and m["text"] == 0
-            label = "outline (no fonts, no text)" if good else f"fonts left: {', '.join(m['font_names'])}"
+            label = "outline" if good else f"fonts left: {', '.join(m['font_names'])}"
         check("fonts", req["fonts"], label, good)
         limit = req["min_line_width_pt"]
         check("min_line_width_pt", f">= {limit}", None if m["line"] is None else down(m["line"], 4),
