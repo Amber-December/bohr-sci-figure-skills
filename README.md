@@ -1,6 +1,6 @@
 # 科研 Skills（玻尔 AI 产品挑战赛 2026 年 12 月赛）
 
-八个科研 Skill，七个用于绘图，一个用于论文核验，每个目录都是一个可直接使用的 Skill 包：`SKILL.md` 说明何时用、怎么用，`SUBMISSION.md` 说明任务、做法和做过的验证，其余是脚本与示例。前六个的脚本不调用模型，同样的输入得到同样的输出；`local-figure-edit-versioned` 由 Agent 配合改图模型使用，脚本负责定位、贴回和像素核对；`citation-fact-check` 由 Agent 判断，脚本负责取材、复算和逐字核对引文。
+九个科研 Skill，七个用于绘图，其余用于论文核验和资料整理，每个目录都是一个可直接使用的 Skill 包：`SKILL.md` 说明何时用、怎么用，`SUBMISSION.md` 说明任务、做法和做过的验证，其余是脚本与示例。前六个的脚本不调用模型，同样的输入得到同样的输出；`local-figure-edit-versioned` 由 Agent 配合改图模型使用，脚本负责定位、贴回和像素核对；`citation-fact-check` 由 Agent 判断，脚本负责取材、复算和逐字核对引文；`library-filing` 由 Agent 复核卡片，脚本负责清点、归档、核对和撤销。
 
 | 目录 | 做什么 |
 |-|-|
@@ -12,5 +12,6 @@
 | `curve-image-digitizer/` | 只剩图片的曲线图 → 数据表和可编辑的 SVG |
 | `local-figure-edit-versioned/` | 只改科研图中指定的对象或区域，其余像素不变，并保留连续版本 |
 | `citation-fact-check/` | 论文稿件 → 引用、数字与论断的核验清单，每条附原文证据 |
+| `library-filing/` | 杂乱的论文与数据文件夹 → 分类、改名、去重、理清版本的资料库，原件不动，可撤销 |
 
 用法见各目录的 `SKILL.md`，做过的验证见 `SUBMISSION.md`。
