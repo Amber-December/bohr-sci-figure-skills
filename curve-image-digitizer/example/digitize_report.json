@@ -1,0 +1,118 @@
+{
+ "version": "1.2",
+ "image": "image.png",
+ "series": [
+  {
+   "name": "0.1 C",
+   "kind": "line",
+   "color": "#1f77b4",
+   "line_width_px": 0.8,
+   "edge_vertices_added": 2,
+   "observed_columns": 431,
+   "short_breaks_bridged": 5,
+   "points": 448,
+   "x_range": [
+    0.5277044854881267,
+    157.080035180299
+   ],
+   "y_range": [
+    2.6654676258992813,
+    4.029716019998543
+   ],
+   "gaps": []
+  },
+  {
+   "name": "1 C",
+   "kind": "line",
+   "color": "#d62728",
+   "line_width_px": 1.754097819328308,
+   "observed_columns": 439,
+   "short_breaks_bridged": 0,
+   "points": 439,
+   "x_range": [
+    5.804749340369392,
+    159.89445910290237
+   ],
+   "y_range": [
+    2.669723552688698,
+    4.029653571151528
+   ],
+   "gaps": []
+  },
+  {
+   "name": "Reference",
+   "kind": "sticks",
+   "color": "#2ca02c",
+   "sticks_found": 7,
+   "baseline_value": 2.3982528263103813,
+   "points": 7,
+   "sticks_top_behind_legend_x": [
+    18.654403710830156,
+    36.60017798160567
+   ],
+   "x_range": [
+    18.654403710830156,
+    138.25857519788917
+   ],
+   "y_range": [
+    2.447070914696815,
+    2.7862281603288808
+   ],
+   "gaps": []
+  }
+ ],
+ "image_size": [
+  640,
+  480
+ ],
+ "frame_px": {
+  "x0": 80.5,
+  "x1": 576.5,
+  "y0": 58.5,
+  "y1": 427.5,
+  "has_top": true,
+  "has_right": true
+ },
+ "calibration": {
+  "x": {
+   "scale": "linear",
+   "a": 2.8425000000000002,
+   "b": 100.0,
+   "method": "outward tick marks",
+   "resid": 0.4000000000000341,
+   "n": 5,
+   "snap_offset_px": 0.5
+  },
+  "y": {
+   "scale": "linear",
+   "a": -194.60000000000008,
+   "b": 894.2000000000004,
+   "method": "outward tick marks",
+   "resid": 0.40000000000020464,
+   "n": 4,
+   "snap_offset_px": 0.5
+  }
+ },
+ "axis_range": {
+  "x": [
+   -7.036059806508355,
+   167.45822339489885
+  ],
+  "y": [
+   2.4008221993833514,
+   4.297019527235355
+  ]
+ },
+ "legend_boxes_px": [
+  [
+   352,
+   421,
+   85,
+   213
+  ]
+ ],
+ "warnings": [
+  "series 'Reference': 2 stick(s) end behind the legend; their top was read through the legend face and is less certain (x listed in the report)"
+ ],
+ "status": "success"
+}

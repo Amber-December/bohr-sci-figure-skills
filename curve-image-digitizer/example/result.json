@@ -1,0 +1,23 @@
+{
+ "status": "success",
+ "data_csv": "data.csv",
+ "figure_svg": "figure.svg",
+ "report": "digitize_report.json",
+ "warnings": [
+  "series 'Reference': 2 stick(s) end behind the legend; their top was read through the legend face and is less certain (x listed in the report)"
+ ],
+ "series": [
+  {
+   "name": "0.1 C",
+   "points": 448
+  },
+  {
+   "name": "1 C",
+   "points": 439
+  },
+  {
+   "name": "Reference",
+   "points": 7
+  }
+ ]
+}
