@@ -1,0 +1,1 @@
+{"case_id": "example-minimal", "output_contract": {"organized_library": {"type": "path"}, "records": {"type": "list"}, "version_relations": {"type": "list"}, "operation_log": {"type": "path"}, "recovery": {"type": "object"}, "unresolved": {"type": "list"}, "result_status": {"type": "object"}}}
