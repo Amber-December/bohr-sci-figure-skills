@@ -1,0 +1,3 @@
+{"case_id": "EXAMPLE-1",
+ "input_files": [{"path": "/input/paper.md"}, {"path": "/input/task.md"}],
+ "output_contract": {"report": {"type": "path", "required": true, "value": "report.md"}, "findings": {"type": "list", "required": true}}}
